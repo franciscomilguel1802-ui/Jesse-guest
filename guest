@@ -1,0 +1,213 @@
+local PRIVATE_MODEL_ID = 84194316352503
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local Player = Players.LocalPlayer
+local Character = Player.Character or Player.CharacterAdded:Wait()
+local Humanoid = Character:WaitForChild("Humanoid")
+local Root = Character:WaitForChild("HumanoidRootPart")
+
+local WALK_SPEED = 12
+local RUN_SPEED = 26
+
+local SPEED_TRANSITION_TIME = 0.25
+local MOVE_CONFIRM_DELAY = 0.12
+local ANIM_COOLDOWN = 0.1
+
+local RunMode = false
+local UsingAbility = false
+local currentAnim
+local lastAnimTime = 0
+local movingSince = 0
+local speedTween
+
+if not getgenv().Animator6DLoadedPro then
+	loadstring(game:HttpGet(
+		"https://raw.githubusercontent.com/gObl00x/Stuff/refs/heads/main/Animator6D.lua"
+	))()
+	repeat task.wait() until getgenv().Animator6DLoadedPro
+end
+
+local model = game:GetObjects("rbxassetid://"..PRIVATE_MODEL_ID)[1]
+assert(model)
+
+local Animations = {}
+local function scan(o)
+	if o:IsA("KeyframeSequence") then
+		table.insert(Animations,o)
+	end
+	for _,c in ipairs(o:GetChildren()) do
+		scan(c)
+	end
+end
+scan(model)
+
+local IdleKF    = Animations[23]
+local WalkKF    = Animations[24]
+local RunKF     = Animations[25]
+local AbilityQ  = Animations[29]
+local AbilityE  = Animations[31]
+local AbilityR  = Animations[32]
+
+local function GetLength(kf)
+	local maxTime = 0
+	for _,k in ipairs(kf:GetKeyframes()) do
+		if k.Time > maxTime then
+			maxTime = k.Time
+		end
+	end
+	return maxTime
+end
+
+local function SmoothSpeed(target)
+	if speedTween then speedTween:Cancel() end
+	speedTween = TweenService:Create(
+		Humanoid,
+		TweenInfo.new(SPEED_TRANSITION_TIME,Enum.EasingStyle.Quad,Enum.EasingDirection.Out),
+		{WalkSpeed = target}
+	)
+	speedTween:Play()
+end
+
+local function ApplySpeed()
+	if not UsingAbility then
+		SmoothSpeed(RunMode and RUN_SPEED or WALK_SPEED)
+	end
+end
+
+local function Play(kf,looped)
+	if not kf then return end
+	if currentAnim == kf then return end
+	if tick()-lastAnimTime < ANIM_COOLDOWN then return end
+	
+	lastAnimTime = tick()
+	getgenv().Animator6DStop()
+	task.wait()
+	getgenv().Animator6D(kf,1,looped~=false)
+	currentAnim = kf
+end
+
+UserInputService.InputBegan:Connect(function(i,gp)
+	if gp then return end
+	if i.KeyCode == Enum.KeyCode.LeftControl then
+		RunMode = not RunMode
+		ApplySpeed()
+	end
+end)
+
+UserInputService.InputBegan:Connect(function(i,gp)
+	if gp or UsingAbility then return end
+	if i.KeyCode == Enum.KeyCode.Q then
+		
+		UsingAbility = true
+		Humanoid.WalkSpeed = 0
+		Humanoid.JumpPower = 0
+		
+		getgenv().Animator6DStop()
+		getgenv().Animator6D(AbilityQ,1,false)
+		currentAnim = AbilityQ
+		
+		local sound = Instance.new("Sound",Root)
+		sound.SoundId = "rbxassetid://78684864651376"
+		sound.Volume = 2
+		sound:Play()
+		
+		task.delay(GetLength(AbilityQ),function()
+			UsingAbility = false
+			Humanoid.JumpPower = 50
+			ApplySpeed()
+			Play(IdleKF,true)
+			sound:Destroy()
+		end)
+	end
+end)
+
+UserInputService.InputBegan:Connect(function(i,gp)
+	if gp or UsingAbility then return end
+	if i.KeyCode == Enum.KeyCode.R then
+		
+		UsingAbility = true
+		Humanoid.WalkSpeed = 0
+		
+		getgenv().Animator6DStop()
+		getgenv().Animator6D(AbilityR,1,false)
+		currentAnim = AbilityR
+		
+		local sound = Instance.new("Sound",Root)
+		sound.SoundId = "rbxassetid://84541664343901"
+		sound.Volume = 2
+		sound:Play()
+		
+		task.delay(GetLength(AbilityR),function()
+			UsingAbility = false
+			ApplySpeed()
+			Play(IdleKF,true)
+			sound:Destroy()
+		end)
+	end
+end)
+
+UserInputService.InputBegan:Connect(function(i,gp)
+	if gp or UsingAbility then return end
+	if i.KeyCode == Enum.KeyCode.E then
+		
+		UsingAbility = true
+		Humanoid.WalkSpeed = 0
+		Humanoid.JumpPower = 0
+		
+		getgenv().Animator6DStop()
+		getgenv().Animator6D(AbilityE,1,true)
+		currentAnim = AbilityE
+		
+		local sound = Instance.new("Sound",Root)
+		sound.SoundId = "rbxassetid://81286010200763"
+		sound.Volume = 0.2
+		sound.Looped = true
+		sound:Play()
+		
+		local rushSpeed = 38
+		local startTime = tick()
+		
+		local connection
+		connection = RunService.RenderStepped:Connect(function()
+			if tick() - startTime >= 4 then
+				connection:Disconnect()
+				UsingAbility = false
+				Humanoid.JumpPower = 50
+				ApplySpeed()
+				Play(IdleKF,true)
+				sound:Stop()
+				sound:Destroy()
+				return
+			end
+			
+			Root.Velocity = Root.CFrame.LookVector * rushSpeed
+		end)
+	end
+end)
+
+Humanoid.WalkSpeed = WALK_SPEED
+
+RunService.RenderStepped:Connect(function()
+
+	if UsingAbility then return end
+
+	local moving = Humanoid.MoveDirection.Magnitude > 0
+
+	if moving then
+		if movingSince==0 then movingSince=tick() end
+		if tick()-movingSince>=MOVE_CONFIRM_DELAY then
+			if RunMode then
+				Play(RunKF,true)
+			else
+				Play(WalkKF,true)
+			end
+		end
+	else
+		movingSince=0
+		Play(IdleKF,true)
+	end
+end)
